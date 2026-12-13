@@ -1,11 +1,12 @@
 
 
-export default function Page() {
+export default async function Page() {
+ 
 
+  return (
+    <main>
+      <h1>Vocabulary</h1>
 
-    return (
-        <div>
-Vocabulary
-        </div>
-    )
+    </main>
+  );
 }
