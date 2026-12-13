@@ -10,7 +10,7 @@ export default function LoginPage() {
       <button
         onClick={() =>
           signIn("google", {
-            redirectTo: "/profile",
+            redirectTo: "/",
           })
         }
       >
