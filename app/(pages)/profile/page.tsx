@@ -2,6 +2,7 @@
 import { Suspense } from "react";
 import { auth, signOut } from "@/auth";
 import { redirect } from "next/navigation";
+import LanguagesSettings from "@/app/components/profile/LanguagesSettings";
 
 async function ProfileDetails() {
   const session = await auth();
@@ -37,9 +38,11 @@ async function ProfileDetails() {
             <h2 className="truncate text-lg font-bold text-white">
               {user.name || "User"}
             </h2>
+
             <p className="truncate text-xs text-gray-400">
               {user.email}
             </p>
+
             <div className="mt-2 flex items-center gap-1.5">
               <span className="h-1.5 w-1.5 rounded-full bg-[#00FFB2]" />
               <span className="text-[10px] text-[#00FFB2]">
@@ -52,18 +55,20 @@ async function ProfileDetails() {
 
       {/* Information */}
       <section className="rounded-2xl border border-white/10 bg-[#111116] p-4">
-        <div className="mb-4 flex items-center gap-2">
-       
-        </div>
-
         <div className="space-y-3">
           <div className="flex items-center gap-3 rounded-xl bg-white/[0.03] p-3">
-            <svg className="h-5 w-5 shrink-0 text-purple-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+            <svg
+              className="h-5 w-5 shrink-0 text-purple-400"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+            >
               <circle cx="12" cy="8" r="4" />
               <path d="M5 21v-2a7 7 0 0 1 14 0v2" />
             </svg>
-            <div className="min-w-0">
 
+            <div className="min-w-0">
               <p className="truncate text-sm text-white">
                 {user.name || "Not specified"}
               </p>
@@ -71,12 +76,18 @@ async function ProfileDetails() {
           </div>
 
           <div className="flex items-center gap-3 rounded-xl bg-white/[0.03] p-3">
-            <svg className="h-5 w-5 shrink-0 text-purple-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+            <svg
+              className="h-5 w-5 shrink-0 text-purple-400"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+            >
               <rect x="3" y="5" width="18" height="14" rx="2" />
               <path d="m3 7 9 6 9-6" />
             </svg>
+
             <div className="min-w-0">
-              
               <p className="truncate text-sm text-white">
                 {user.email || "Not specified"}
               </p>
@@ -84,6 +95,9 @@ async function ProfileDetails() {
           </div>
         </div>
       </section>
+
+      {/* Learning languages */}
+      <LanguagesSettings />
 
       {/* Sign out */}
       <section className="rounded-2xl border border-red-500/10 bg-[#111116] p-4">
@@ -117,7 +131,7 @@ async function ProfileDetails() {
       </section>
 
       <p className="pb-3 text-center text-[10px] text-gray-600">
-        LLbETE 
+        LLbETE
       </p>
     </div>
   );
@@ -125,9 +139,7 @@ async function ProfileDetails() {
 
 export default function ProfilePage() {
   return (
-    <main className="min-h-screen  px-4 pb-28 pt-6 text-white">
-     
-
+    <main className="min-h-screen px-4 pb-28 pt-6 text-white">
       <Suspense
         fallback={
           <div className="mx-auto max-w-md animate-pulse rounded-2xl bg-[#111116] p-6">
