@@ -57,6 +57,8 @@ type MyMemoryResponse = {
 export default function Page() {
   const [fromLang, setFromLang] = useState("");
   const [toLang, setToLang] = useState("");
+  const [fromLangCode, setFromLangCode] = useState("");
+  const [toLangCode, setToLangCode] = useState("");
 
   const [word, setWord] = useState("");
   const [translation, setTranslation] = useState("");
@@ -64,13 +66,18 @@ export default function Page() {
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [saveMessage, setSaveMessage] = useState("");
 
   useEffect(() => {
-    const native = localStorage.getItem("user_default_lang");
-    const learning = localStorage.getItem("user_learning_lang");
+    const native = localStorage.getItem("user_default_lang") || "ru";
+    const learning = localStorage.getItem("user_learning_lang") || "tr";
 
-    setFromLang(LANGUAGE_CODES[native || ""] || native || "ru");
-    setToLang(LANGUAGE_CODES[learning || ""] || learning || "tr");
+    setFromLangCode(native);
+    setToLangCode(learning);
+    setFromLang(LANGUAGE_CODES[native] || native);
+    setToLang(LANGUAGE_CODES[learning] || learning);
   }, []);
 
   async function translateWord(e: React.FormEvent<HTMLFormElement>) {
@@ -82,6 +89,8 @@ export default function Page() {
     setError("");
     setTranslation("");
     setExamples([]);
+    setSaved(false);
+    setSaveMessage("");
 
     try {
       const res = await fetch(
@@ -121,12 +130,61 @@ export default function Page() {
     }
   }
 
+  async function addToVocabulary() {
+    if (!translation || !toLangCode || saving || saved) return;
+
+    setSaving(true);
+    setSaveMessage("");
+
+    try {
+      const res = await fetch("/api/users/vocabulary", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          word: translation.trim(),
+          lang: toLangCode,
+        }),
+      });
+
+      const data: {
+        success?: boolean;
+        alreadyAdded?: boolean;
+        error?: string;
+      } = await res.json();
+
+      if (!res.ok) {
+        throw new Error(data.error || "Не удалось сохранить слово");
+      }
+
+      setSaved(true);
+      setSaveMessage(
+        data.alreadyAdded
+          ? "Это слово уже есть в словаре"
+          : "+"
+      );
+    } catch (err) {
+      setSaveMessage(
+        err instanceof Error ? err.message : "Ошибка сохранения"
+      );
+    } finally {
+      setSaving(false);
+    }
+  }
+
   function swapLanguages() {
     setFromLang(toLang);
     setToLang(fromLang);
+
+    setFromLangCode(toLangCode);
+    setToLangCode(fromLangCode);
+
     setTranslation("");
     setExamples([]);
     setError("");
+    setSaved(false);
+    setSaveMessage("");
   }
 
   function speak(text: string, lang: string) {
@@ -219,7 +277,7 @@ export default function Page() {
           >
            {loading ? (
   // Иконка загрузки
-  <div className="flex justify-center py-0">
+  <div className="flex justify-center ">
     <svg
       className="w-10 h-10 animate-spin text-cyan-400"
       viewBox="0 0 24 24"
@@ -282,7 +340,7 @@ export default function Page() {
             <div className="p-5 space-y-3">
               <div className="flex items-center justify-between">
                 <p className="text-xs font-medium uppercase tracking-wider text-zinc-500">
-                  Исходное слово · {fromLang.toUpperCase()}
+                 {fromLang.toUpperCase()}
                 </p>
 
                 <button
@@ -306,22 +364,54 @@ export default function Page() {
             <div className="p-5 space-y-3">
               <div className="flex items-center justify-between">
                 <p className="text-xs font-medium uppercase tracking-wider text-purple-300">
-                  Перевод · {toLang.toUpperCase()}
+                 {toLang.toUpperCase()}
                 </p>
 
-                <button
-                  type="button"
-                  onClick={() => speak(translation, toLang)}
-                  className="flex size-10 items-center justify-center rounded-xl bg-purple-500/10 text-purple-300 hover:bg-purple-500/20 transition"
-                  aria-label="Озвучить перевод"
-                >
-                  <span className="text-xl">🔊</span>
-                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => speak(translation, toLang)}
+                    className="flex size-10 items-center justify-center rounded-xl bg-purple-500/10 text-purple-300 hover:bg-purple-500/20 transition"
+                    aria-label="Озвучить перевод"
+                  >
+                    <span className="text-xl">🔊</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={addToVocabulary}
+                    disabled={saving || saved}
+                    className={`flex size-10 items-center justify-center rounded-xl transition ${
+                      saved
+                        ? "bg-green-500/10 text-green-400"
+                        : "bg-cyan-400/10 text-cyan-300 hover:bg-cyan-400/20"
+                    } disabled:cursor-not-allowed`}
+                    aria-label="Добавить в словарь"
+                  >
+                    {saving ? (
+                      <span className="animate-spin text-xl">◌</span>
+                    ) : saved ? (
+                      <span className="text-xl">✓</span>
+                    ) : (
+                      <span className="text-2xl">+</span>
+                    )}
+                  </button>
+                </div>
               </div>
 
               <p className="text-2xl font-semibold text-cyan-300">
                 {translation}
               </p>
+
+              {saveMessage && (
+                <p
+                  className={`text-sm ${
+                    saved ? "text-green-400" : "text-red-400"
+                  }`}
+                >
+                  {saveMessage}
+                </p>
+              )}
             </div>
 
           </section>

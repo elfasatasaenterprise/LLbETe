@@ -249,7 +249,7 @@ export default function LanguagesSettings() {
           className="flex w-full items-center gap-3 rounded-xl border border-white/10 bg-white/[0.04] p-3 text-left transition hover:bg-white/[0.07]"
         >
           <span className="text-2xl">
-            {native?.flag ?? "🌐"}
+            {native?.flag ?? "@%/#&=!*"}
           </span>
 
           <span className="flex-1 text-sm font-semibold text-white">
