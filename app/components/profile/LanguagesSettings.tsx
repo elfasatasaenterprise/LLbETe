@@ -267,6 +267,7 @@ export default function LanguagesSettings() {
           >
             <path d="m6 9 6 6 6-6" />
           </svg>
+          
         </button>
 
         {showNativeOptions && (
@@ -291,7 +292,7 @@ export default function LanguagesSettings() {
                       : ""
                   }`}
                 >
-                  <span className="text-2xl">{language.flag}</span>
+                  <span className="text-2xl">{language.flag} </span>{language.name}
 
                   {nativeLanguage === language.code && (
                     <svg
