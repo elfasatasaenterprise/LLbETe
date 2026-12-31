@@ -1,7 +1,12 @@
 
 "use client";
 
-import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
 
 const LOCALE_CODES: Record<string, string> = {
   eng: "en",
@@ -21,11 +26,6 @@ const LOCALE_CODES: Record<string, string> = {
   ur: "ur",
 };
 
-type GroupedWords = {
-  letter: string;
-  words: string[];
-};
-
 type MyMemoryResponse = {
   responseStatus: number;
   responseDetails?: string;
@@ -34,23 +34,17 @@ type MyMemoryResponse = {
   };
 };
 
-type TranslationState = {
-  translation: string;
-  example: string;
-  exampleTranslation: string;
-  loading: boolean;
-  error: string;
-};
-
 async function translateText(
   text: string,
   fromLang: string,
-  toLang: string
+  toLang: string,
+  signal?: AbortSignal
 ): Promise<string> {
   const response = await fetch(
     `https://api.mymemory.translated.net/get?q=${encodeURIComponent(
       text
-    )}&langpair=${encodeURIComponent(fromLang)}|${encodeURIComponent(toLang)}`
+    )}&langpair=${encodeURIComponent(fromLang)}|${encodeURIComponent(toLang)}`,
+    { signal }
   );
 
   const data: MyMemoryResponse = await response.json();
@@ -73,26 +67,23 @@ export default function Page() {
   const [defaultLang, setDefaultLang] = useState("");
 
   const [words, setWords] = useState<string[]>([]);
+  const [translations, setTranslations] = useState<Record<string, string>>(
+    {}
+  );
+
   const [search, setSearch] = useState("");
+  const [translatedSearch, setTranslatedSearch] = useState("");
+  const [activeLetter, setActiveLetter] = useState<string | null>(null);
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  const [selectedWord, setSelectedWord] = useState<string | null>(null);
   const [armedWord, setArmedWord] = useState<string | null>(null);
   const [deletingWord, setDeletingWord] = useState<string | null>(null);
 
   const [toast, setToast] = useState("");
 
-  const [translation, setTranslation] = useState<TranslationState>({
-    translation: "",
-    example: "",
-    exampleTranslation: "",
-    loading: false,
-    error: "",
-  });
-
-  // Получение слов из базы
+  // Загрузка слов из базы данных
   const loadVocabulary = useCallback(async (langCode: string) => {
     setLoading(true);
     setError("");
@@ -126,7 +117,8 @@ export default function Page() {
       "eng";
 
     const savedDefault =
-      localStorage.getItem("user_default_lang")?.trim().toLowerCase() || "";
+      localStorage.getItem("user_default_lang")?.trim().toLowerCase() ||
+      "";
 
     setLearningLang(savedLearning);
     setDefaultLang(savedDefault);
@@ -143,7 +135,7 @@ export default function Page() {
     return () => clearTimeout(timer);
   }, [toast]);
 
-  // Отмена режима удаления при нажатии вне крестика
+  // Отмена подтверждения удаления при клике вне крестика
   useEffect(() => {
     if (!armedWord) return;
 
@@ -164,83 +156,96 @@ export default function Page() {
     };
   }, [armedWord]);
 
-  // Перевод слова и примера
+  // Автоматический перевод всех слов
   useEffect(() => {
-    if (!selectedWord) return;
-
     const fromLang = LOCALE_CODES[learningLang];
     const toLang = LOCALE_CODES[defaultLang];
 
-    if (!fromLang || !toLang) {
-      setTranslation({
-        translation: "",
-        example: "",
-        exampleTranslation: "",
-        loading: false,
-        error: "Не удалось определить выбранные языки",
-      });
-
+    if (!words.length || !fromLang || !toLang) {
+      setTranslations({});
       return;
     }
 
     if (fromLang === toLang) {
-      setTranslation({
-        translation: selectedWord,
-        example: `I am learning the word "${selectedWord}".`,
-        exampleTranslation: `I am learning the word "${selectedWord}".`,
-        loading: false,
-        error: "",
-      });
-
+      setTranslations(
+        Object.fromEntries(words.map((word) => [word, word]))
+      );
       return;
     }
 
     const controller = new AbortController();
 
-    async function loadTranslation() {
-      setTranslation({
-        translation: "",
-        example: "",
-        exampleTranslation: "",
-        loading: true,
-        error: "",
-      });
+    setTranslations({});
 
-      try {
-        const example = `I am learning the word "${selectedWord}".`;
+    async function loadTranslations() {
+      const results: Record<string, string> = {};
 
-        const [wordTranslation, exampleTranslation] = await Promise.all([
-          translateText(selectedWord!, fromLang, toLang),
-          translateText(example, fromLang, toLang),
-        ]);
+      await Promise.all(
+        words.map(async (word) => {
+          try {
+            const result = await translateText(
+              word,
+              fromLang,
+              toLang,
+              controller.signal
+            );
 
-        if (controller.signal.aborted) return;
-
-        setTranslation({
-          translation: wordTranslation,
-          example,
-          exampleTranslation,
-          loading: false,
-          error: "",
-        });
-      } catch (err) {
-        if (controller.signal.aborted) return;
-
-        setTranslation({
-          translation: "",
-          example: "",
-          exampleTranslation: "",
-          loading: false,
-          error:
-            err instanceof Error ? err.message : "Не удалось перевести",
-        });
-      }
+            if (!controller.signal.aborted) {
+              results[word] = result;
+              setTranslations((prev) => ({
+                ...prev,
+                [word]: result,
+              }));
+            }
+          } catch {
+            // Если перевод не найден, остальные слова продолжают переводиться.
+          }
+        })
+      );
     }
 
-    loadTranslation();
+    loadTranslations();
 
     return () => controller.abort();
-  }, [selectedWord, learningLang, defaultLang]);
+  }, [words, learningLang, defaultLang]);
+
+  // Перевод поискового запроса с родного языка на изучаемый
+  useEffect(() => {
+    const query = search.trim();
+
+    setTranslatedSearch("");
+
+    if (!query) return;
+
+    const fromLang = LOCALE_CODES[defaultLang];
+    const toLang = LOCALE_CODES[learningLang];
+
+    if (!fromLang || !toLang || fromLang === toLang) return;
+
+    const controller = new AbortController();
+
+    const timer = setTimeout(async () => {
+      try {
+        const result = await translateText(
+          query,
+          fromLang,
+          toLang,
+          controller.signal
+        );
+
+        if (!controller.signal.aborted) {
+          setTranslatedSearch(result);
+        }
+      } catch {
+        // Обычный поиск продолжает работать.
+      }
+    }, 400);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [search, defaultLang, learningLang]);
 
   // Удаление слова
   async function deleteWord(targetWord: string) {
@@ -275,11 +280,13 @@ export default function Page() {
           : prev.filter((word) => word !== targetWord)
       );
 
-      if (selectedWord === targetWord) {
-        setSelectedWord(null);
-      }
+      setTranslations((prev) => {
+        const updated = { ...prev };
+        delete updated[targetWord];
+        return updated;
+      });
 
-      setToast(`Удалено: ${targetWord}`);
+      setToast(targetWord);
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Ошибка удаления"
@@ -289,53 +296,62 @@ export default function Page() {
     }
   }
 
-  // Поиск
-  const filteredWords = useMemo(() => {
-    const query = search.trim().toLowerCase();
-
-    if (!query) return words;
-
-    return words.filter((item) =>
-      item.toLowerCase().includes(query)
-    );
-  }, [search, words]);
-
-  // Алфавитная сортировка
-  const grouped: GroupedWords[] = useMemo(() => {
+  // Буквы, которые есть в словаре
+  const alphabet = useMemo(() => {
     const locale = LOCALE_CODES[learningLang] || undefined;
 
-    const sorted = [...filteredWords].sort((a, b) =>
-      a.localeCompare(b, locale, { sensitivity: "base" })
+    return Array.from(
+      new Set(
+        words.map((word) => word.trim().charAt(0).toLocaleUpperCase())
+      )
+    )
+      .filter(Boolean)
+      .sort((a, b) =>
+        a.localeCompare(b, locale, { sensitivity: "base" })
+      );
+  }, [words, learningLang]);
+
+  // Поиск на родном и изучаемом языках + фильтр по букве
+  const filteredWords = useMemo(() => {
+    const locale = LOCALE_CODES[learningLang] || undefined;
+
+    const query = search.trim().toLocaleLowerCase();
+    const translatedQuery = translatedSearch.trim().toLocaleLowerCase();
+
+    return [...words]
+      .filter((word) => {
+        const normalizedWord = word.trim().toLocaleLowerCase();
+
+        if (!query) return true;
+
+        const matchesOriginal = normalizedWord.includes(query);
+
+        const matchesTranslation =
+          translatedQuery.length > 0 &&
+          (normalizedWord.includes(translatedQuery) ||
+            translatedQuery.includes(normalizedWord));
+
+        return matchesOriginal || matchesTranslation;
+      })
+      .filter((word) => {
+        if (!activeLetter) return true;
+
+        return (
+          word.trim().charAt(0).toLocaleUpperCase() === activeLetter
+        );
+      })
+      .sort((a, b) =>
+        a.localeCompare(b, locale, { sensitivity: "base" })
+      );
+  }, [words, search, translatedSearch, activeLetter, learningLang]);
+
+  // Выбор буквы
+  function toggleLetter(letter: string) {
+    setActiveLetter((current) =>
+      current === letter ? null : letter
     );
 
-    const map = new Map<string, string[]>();
-
-    for (const item of sorted) {
-      const firstChar = item.trim().charAt(0).toUpperCase();
-      const letter = firstChar || "#";
-
-      const bucket = map.get(letter) || [];
-      bucket.push(item);
-      map.set(letter, bucket);
-    }
-
-    return Array.from(map.entries())
-      .sort(([a], [b]) =>
-        a.localeCompare(b, locale, { sensitivity: "base" })
-      )
-      .map(([letter, list]) => ({
-        letter,
-        words: list,
-      }));
-  }, [filteredWords, learningLang]);
-
-  function scrollToLetter(letter: string) {
-    document
-      .getElementById(`letter-${letter}`)
-      ?.scrollIntoView({
-        behavior: "smooth",
-        block: "start",
-      });
+    setArmedWord(null);
   }
 
   return (
@@ -360,12 +376,9 @@ export default function Page() {
                 <path d="m9.5 13 2.5-6 2.5 6M10.4 11.2h3.2" />
               </svg>
             </div>
-
           </div>
 
           <div className="flex flex-col items-end gap-1.5">
-          
-
             <span className="rounded-lg border border-cyan-400/20 bg-cyan-400/10 px-2.5 py-1 text-xs font-bold text-cyan-300">
               {learningLang.toUpperCase()}
             </span>
@@ -393,7 +406,6 @@ export default function Page() {
             onChange={(e) => {
               setSearch(e.target.value);
               setArmedWord(null);
-              setSelectedWord(null);
             }}
             placeholder="..."
             className="w-full rounded-2xl border border-white/10 bg-[#11111e] py-3.5 pl-11 pr-11 text-sm text-white outline-none transition placeholder:text-zinc-600 focus:border-cyan-400/50 focus:ring-2 focus:ring-cyan-400/10"
@@ -411,25 +423,31 @@ export default function Page() {
           )}
         </div>
 
-        {/* ALPHABET */}
-        {grouped.length > 0 && (
+        {/* ALPHABET FILTER */}
+        {alphabet.length > 0 && (
           <nav
             aria-label="Alphabet"
             className="sticky top-2 z-20 flex items-center gap-1.5 overflow-x-auto rounded-2xl border border-white/10 bg-[#11111e]/95 px-3 py-2 backdrop-blur-xl [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
           >
-            {grouped.map(({ letter }) => (
-              <button
-                key={letter}
-                type="button"
-                onClick={() => {
-                  setArmedWord(null);
-                  scrollToLetter(letter);
-                }}
-                className="size-8 shrink-0 rounded-lg bg-white/5 text-xs font-bold text-cyan-300 transition hover:bg-cyan-400/15 active:scale-95"
-              >
-                {letter}
-              </button>
-            ))}
+            {alphabet.map((letter) => {
+              const isActive = activeLetter === letter;
+
+              return (
+                <button
+                  key={letter}
+                  type="button"
+                  aria-pressed={isActive}
+                  onClick={() => toggleLetter(letter)}
+                  className={`size-8 shrink-0 rounded-lg text-xs font-bold transition active:scale-95 ${
+                    isActive
+                      ? "bg-cyan-400 text-[#080810]"
+                      : "bg-white/5 text-cyan-300 hover:bg-cyan-400/15"
+                  }`}
+                >
+                  {letter}
+                </button>
+              );
+            })}
           </nav>
         )}
 
@@ -454,11 +472,11 @@ export default function Page() {
             {[1, 2, 3].map((n) => (
               <div
                 key={n}
-                className="h-24 animate-pulse rounded-2xl border border-white/10 bg-[#11111e]"
+                className="h-14 animate-pulse rounded-2xl border border-white/10 bg-[#11111e]"
               />
             ))}
           </div>
-        ) : grouped.length === 0 ? (
+        ) : filteredWords.length === 0 ? (
           /* EMPTY STATE */
           <div className="rounded-2xl border border-white/10 bg-[#11111e] px-6 py-12 text-center">
             <div className="mx-auto mb-4 flex size-14 items-center justify-center rounded-2xl bg-purple-400/10 text-2xl">
@@ -466,183 +484,70 @@ export default function Page() {
             </div>
 
             <h2 className="font-semibold text-zinc-200">
-              {search.trim()
-                ? "404"
-                : "500"}
+              {search.trim() || activeLetter ? "404" : "500"}
             </h2>
-
-        
-
-        
           </div>
         ) : (
           /* WORD LIST */
-          <div className="space-y-6">
-            {grouped.map(({ letter, words: sectionWords }) => (
-              <section
-                key={letter}
-                id={`letter-${letter}`}
-                className="scroll-mt-16 space-y-2.5"
-              >
-                {/* LETTER HEADING */}
-                <div className="flex items-center justify-between px-1">
-                  <div className="flex items-center gap-2">
-                  <span className="flex size-9 items-center justify-center rounded-xl border border-purple-400  text-sm font-bold text-cyan-300">
-  {letter}
-</span>
+          <div className="overflow-hidden rounded-2xl border border-white/10 bg-[#11111e]">
+            {filteredWords.map((item) => {
+              const isArmed = armedWord === item;
+              const isDeleting = deletingWord === item;
 
-                   
-                  </div>
-
-                  <span className="text-xs text-zinc-600">
-                    {sectionWords.length}
+              return (
+                <div
+                  key={item}
+                  className="flex items-center gap-3 border-b border-white/[0.06] px-3 py-3 transition hover:bg-white/[0.025]"
+                >
+                  {/* WORD */}
+                  <span className="min-w-0 break-words text-[15px] font-medium text-zinc-200">
+                    {item}
                   </span>
+
+                  {/* TRANSLATION */}
+                  <span className="min-w-0 break-words text-sm font-medium text-cyan-300">
+                    {translations[item] || "..."}
+                  </span>
+
+                  {/* SPACE */}
+                  <div className="flex-1" />
+
+                  {/* DELETE BUTTON */}
+                  <button
+                    type="button"
+                    data-delete-word
+                    disabled={isDeleting}
+                    aria-label={
+                      isArmed
+                        ? `Confirm deletion of ${item}`
+                        : `Delete ${item}`
+                    }
+                    onClick={() => {
+                      if (isDeleting) return;
+
+                      if (isArmed) {
+                        deleteWord(item);
+                      } else {
+                        setArmedWord(item);
+                      }
+                    }}
+                    className={`flex size-9 shrink-0 items-center justify-center rounded-xl border transition active:scale-90 disabled:opacity-50 ${
+                      isArmed
+                        ? "border-red-400/30 bg-red-500/15 text-red-400"
+                        : "border-transparent bg-white/5 text-zinc-500 hover:border-red-400/20 hover:bg-red-500/10 hover:text-red-300"
+                    }`}
+                  >
+                    {isDeleting ? (
+                      <span className="animate-pulse">…</span>
+                    ) : (
+                      <span className="text-sm font-semibold">✕</span>
+                    )}
+                  </button>
                 </div>
-
-                {/* WORDS */}
-                <div className="overflow-hidden rounded-2xl border border-white/10 bg-[#11111e]">
-                  {sectionWords.map((item) => {
-                    const isSelected = selectedWord === item;
-                    const isArmed = armedWord === item;
-                    const isDeleting = deletingWord === item;
-
-                    return (
-                      <Fragment key={item}>
-                        <div
-                          className={`flex items-center gap-2 border-b border-white/[0.06] px-3 py-2 transition ${
-                            isSelected
-                              ? "bg-cyan-400/[0.06]"
-                              : "hover:bg-white/[0.025]"
-                          }`}
-                        >
-                          {/* WORD BUTTON */}
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setArmedWord(null);
-                              setSelectedWord(
-                                isSelected ? null : item
-                              );
-                            }}
-                            className="flex min-w-0 flex-1 items-center gap-3 py-2 text-left"
-                          >
-                            <span
-                              className={`flex size-8 shrink-0 items-center justify-center rounded-lg transition ${
-                                isSelected
-                                  ? "bg-cyan-400/15 text-cyan-300"
-                                  : "bg-white/5 text-zinc-500"
-                              }`}
-                            >
-                              {isSelected ? "⌄" : "›"}
-                            </span>
-
-                            <span
-                              className={`break-words text-[15px] font-medium transition ${
-                                isSelected
-                                  ? "text-cyan-300"
-                                  : "text-zinc-200"
-                              }`}
-                            >
-                              {item}
-                            </span>
-                          </button>
-
-                          {/* DELETE BUTTON */}
-                          <button
-                            type="button"
-                            data-delete-word
-                            disabled={isDeleting}
-                            aria-label={
-                              isArmed
-                                ? `Confirm deletion of ${item}`
-                                : `Delete ${item}`
-                            }
-                            onClick={() => {
-                              if (isDeleting) return;
-
-                              if (isArmed) {
-                                deleteWord(item);
-                              } else {
-                                setArmedWord(item);
-                              }
-                            }}
-                            className={`flex size-9 shrink-0 items-center justify-center rounded-xl border transition active:scale-90 disabled:opacity-50 ${
-                              isArmed
-                                ? "border-red-400/30 bg-red-500/15 text-red-400"
-                                : "border-transparent bg-white/5 text-zinc-500 hover:border-red-400/20 hover:bg-red-500/10 hover:text-red-300"
-                            }`}
-                          >
-                            {isDeleting ? (
-                              <span className="animate-pulse">…</span>
-                            ) : (
-                              <span className="text-sm font-semibold">
-                                ✕
-                              </span>
-                            )}
-                          </button>
-                        </div>
-
-                        {/* WORD DETAIL CARD */}
-                        {isSelected && (
-                          <div className="border-b border-white/10 bg-gradient-to-br from-cyan-400/[0.06] via-purple-500/[0.04] to-transparent p-4">
-                            <div className="mb-3 flex items-center justify-between">
-                            
-
-                            </div>
-
-                            <h3 className="mb-3 text-xl font-bold text-white">
-                              {item}
-                            </h3>
-
-                            {translation.loading ? (
-                              <div className="space-y-3">
-                                <div className="h-5 w-2/3 animate-pulse rounded bg-white/10" />
-                                <div className="h-4 w-full animate-pulse rounded bg-white/5" />
-                                <div className="h-4 w-4/5 animate-pulse rounded bg-white/5" />
-                              </div>
-                            ) : translation.error ? (
-                              <div className="rounded-xl border border-red-400/20 bg-red-400/5 p-3 text-sm text-red-300">
-                                {translation.error}
-                              </div>
-                            ) : (
-                              <div className="space-y-4">
-                                {/* TRANSLATION */}
-                                <div>
-                                  
-                                  <p className="text-base font-semibold text-cyan-300">
-                                    {translation.translation}
-                                  </p>
-                                </div>
-
-                                {/* EXAMPLE */}
-                                <div className="rounded-xl border border-purple-400/15 bg-purple-400/[0.05] p-3">
-                             
-
-                                  <p className="text-sm leading-relaxed text-zinc-200">
-                                    {translation.example}
-                                  </p>
-
-                                  <div className="my-3 h-px bg-white/[0.06]" />
-
-                                  <p className="text-sm leading-relaxed text-zinc-400">
-                                    {translation.exampleTranslation}
-                                  </p>
-                                </div>
-                              </div>
-                            )}
-                          </div>
-                        )}
-                      </Fragment>
-                    );
-                  })}
-                </div>
-              </section>
-            ))}
+              );
+            })}
           </div>
         )}
-
-        {/* DELETE HINT */}
-  
       </div>
     </main>
   );
