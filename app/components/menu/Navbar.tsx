@@ -8,8 +8,7 @@ import { usePathname } from "next/navigation";
 const menuItems = [
   { href: "/", icon: "home" },
   { href: "/vocabulary", icon: "book" },
-  { href: "/themes", icon: "themes" },
-  { href: "/tests", icon: "tests" },
+
 ];
 
 function Icon({ name }: { name: string }) {

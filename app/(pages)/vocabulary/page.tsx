@@ -418,7 +418,7 @@ export default function Page() {
               aria-label="Clear search"
               className="absolute right-3.5 top-1/2 flex size-7 -translate-y-1/2 items-center justify-center rounded-lg text-zinc-400 transition hover:bg-white/10 hover:text-white"
             >
-              ✕
+              
             </button>
           )}
         </div>
